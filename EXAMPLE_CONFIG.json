@@ -1,0 +1,66 @@
+# Example configuration for using the array generator plugin with Pact
+#
+# This file demonstrates how to configure the array generator plugin
+# for use with Pact consumer tests.
+
+{
+  "pluginConfiguration": {
+    "array-generator": {
+      "items": [
+        {
+          "name": "age",
+          "type": "number"
+        },
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "sex",
+          "type": "regex",
+          "pattern": "male|female"
+        }
+      ],
+      "min": 2,
+      "max": 5
+    }
+  }
+}
+
+# Example usage in a Pact consumer test (JavaScript/TypeScript):
+#
+# const { PactV3 } = require('@pact-foundation/pact');
+#
+# const pact = new PactV3({
+#   consumer: 'MyConsumer',
+#   provider: 'MyProvider',
+#   plugin: './pact-array-generator-plugin',
+# });
+#
+# await pact.addInteraction('get users');
+#   .uponReceiving('a request for users')
+#   .withRequest({
+#     method: 'GET',
+#     path: '/users',
+#   })
+#   .willRespondWith({
+#     status: 200,
+#     headers: { 'Content-Type': 'application/json' },
+#     body: {
+#       users: pact.plugin('array-generator', {
+#         items: [
+#           { name: 'age', type: 'number' },
+#           { name: 'name', type: 'string' },
+#           { name: 'sex', type: 'regex', pattern: 'male|female' }
+#         ],
+#         min: 2,
+#         max: 5
+#       })
+#     }
+#   });
+#
+# await pact.executeTest(model => {
+#   // Your test implementation here
+# });
+#
+# await pact.finalize();

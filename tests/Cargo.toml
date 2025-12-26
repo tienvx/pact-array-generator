@@ -1,0 +1,15 @@
+[package]
+name = "integration-tests"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+pact-array-generator-plugin = { path = ".." }
+serde_json = "1.0"
+tokio = { version = "1", features = ["full"] }
+
+[[test]]
+name = "integration"
+path = "integration/tests.rs"
+
+[dev-dependencies]
