@@ -6,30 +6,43 @@ use log::debug;
 use maplit::hashmap;
 use serde_json::Value;
 use tokio::net::{TcpListener, TcpStream};
-use tonic::{Response, transport::Server};
+use tonic::{transport::Server, Response};
 use uuid::Uuid;
 
 // Helper function to convert prost_types::Value to serde_json::Value
+#[allow(clippy::result_large_err)]
 fn prost_value_to_json_value(value: &prost_types::Value) -> Result<Value, tonic::Status> {
     match value {
-        prost_types::Value { kind: Some(prost_types::value::Kind::NullValue(_)) } => Ok(Value::Null),
-        prost_types::Value { kind: Some(prost_types::value::Kind::NumberValue(n)) } => {
+        prost_types::Value {
+            kind: Some(prost_types::value::Kind::NullValue(_)),
+        } => Ok(Value::Null),
+        prost_types::Value {
+            kind: Some(prost_types::value::Kind::NumberValue(n)),
+        } => {
             if n.fract() == 0.0 {
                 Ok(Value::Number(serde_json::Number::from(*n as i64)))
             } else {
                 Ok(Value::Number(serde_json::Number::from_f64(*n).unwrap()))
             }
         }
-        prost_types::Value { kind: Some(prost_types::value::Kind::StringValue(s)) } => Ok(Value::String(s.clone())),
-        prost_types::Value { kind: Some(prost_types::value::Kind::BoolValue(b)) } => Ok(Value::Bool(*b)),
-        prost_types::Value { kind: Some(prost_types::value::Kind::ListValue(list)) } => {
+        prost_types::Value {
+            kind: Some(prost_types::value::Kind::StringValue(s)),
+        } => Ok(Value::String(s.clone())),
+        prost_types::Value {
+            kind: Some(prost_types::value::Kind::BoolValue(b)),
+        } => Ok(Value::Bool(*b)),
+        prost_types::Value {
+            kind: Some(prost_types::value::Kind::ListValue(list)),
+        } => {
             let mut arr = Vec::new();
             for item in list.values.iter() {
                 arr.push(prost_value_to_json_value(item)?);
             }
             Ok(Value::Array(arr))
         }
-        prost_types::Value { kind: Some(prost_types::value::Kind::StructValue(s)) } => {
+        prost_types::Value {
+            kind: Some(prost_types::value::Kind::StructValue(s)),
+        } => {
             let mut map = serde_json::Map::new();
             for (key, value) in s.fields.iter() {
                 map.insert(key.clone(), prost_value_to_json_value(value)?);
@@ -41,6 +54,7 @@ fn prost_value_to_json_value(value: &prost_types::Value) -> Result<Value, tonic:
 }
 
 // Helper function to convert prost_types::Struct to serde_json::Value
+#[allow(clippy::result_large_err)]
 fn prost_struct_to_json_value(struct_value: &prost_types::Struct) -> Result<Value, tonic::Status> {
     let mut map = serde_json::Map::new();
     for (key, value) in struct_value.fields.iter() {
@@ -49,13 +63,13 @@ fn prost_struct_to_json_value(struct_value: &prost_types::Struct) -> Result<Valu
     Ok(Value::Object(map))
 }
 
-use crate::array_generator::{ArrayGeneratorConfig, generate_array};
+use crate::array_generator::{generate_array, ArrayGeneratorConfig};
 use crate::proto::body::ContentTypeHint;
 use crate::proto::catalogue_entry::EntryType;
 use crate::proto::pact_plugin_server::{PactPlugin, PactPluginServer};
 
-mod proto;
 mod array_generator;
+mod proto;
 
 #[derive(Debug, Default)]
 pub struct ArrayGeneratorPactPlugin {}
@@ -67,17 +81,18 @@ impl PactPlugin for ArrayGeneratorPactPlugin {
         request: tonic::Request<proto::InitPluginRequest>,
     ) -> Result<tonic::Response<proto::InitPluginResponse>, tonic::Status> {
         let message = request.get_ref();
-        debug!("Init request from {}/{}", message.implementation, message.version);
+        debug!(
+            "Init request from {}/{}",
+            message.implementation, message.version
+        );
         Ok(Response::new(proto::InitPluginResponse {
-            catalogue: vec![
-                proto::CatalogueEntry {
-                    r#type: EntryType::ContentGenerator as i32,
-                    key: "array-generator".to_string(),
-                    values: hashmap! {
-                        "content-types".to_string() => "application/json".to_string()
-                    },
+            catalogue: vec![proto::CatalogueEntry {
+                r#type: EntryType::ContentGenerator as i32,
+                key: "array-generator".to_string(),
+                values: hashmap! {
+                    "content-types".to_string() => "application/json".to_string()
                 },
-            ],
+            }],
         }))
     }
 
@@ -106,23 +121,24 @@ impl PactPlugin for ArrayGeneratorPactPlugin {
         request: tonic::Request<proto::ConfigureInteractionRequest>,
     ) -> Result<tonic::Response<proto::ConfigureInteractionResponse>, tonic::Status> {
         debug!("Received configure_interaction request");
-        
+
         let request = request.get_ref();
         // Parse the configuration
-         let config_value = if let Some(config_data) = &request.contents_config {
-             prost_struct_to_json_value(config_data)?
-         } else {
-             Value::Object(serde_json::Map::new())
-         };
-         let config: ArrayGeneratorConfig = serde_json::from_value(config_value)
-             .map_err(|e| tonic::Status::aborted(format!("Invalid array generator configuration: {}", e)))?;
-        
+        let config_value = if let Some(config_data) = &request.contents_config {
+            prost_struct_to_json_value(config_data)?
+        } else {
+            Value::Object(serde_json::Map::new())
+        };
+        let config: ArrayGeneratorConfig = serde_json::from_value(config_value).map_err(|e| {
+            tonic::Status::aborted(format!("Invalid array generator configuration: {}", e))
+        })?;
+
         // Generate the array
         let generated_array = generate_array(&config)
             .map_err(|e| tonic::Status::aborted(format!("Failed to generate array: {}", e)))?;
-        
+
         let array_json = generated_array.to_string();
-        
+
         Ok(Response::new(proto::ConfigureInteractionResponse {
             error: String::default(),
             interaction: vec![proto::InteractionResponse {
@@ -145,101 +161,117 @@ impl PactPlugin for ArrayGeneratorPactPlugin {
         }))
     }
 
-     async fn generate_content(
-         &self,
-         request: tonic::Request<proto::GenerateContentRequest>,
-     ) -> Result<tonic::Response<proto::GenerateContentResponse>, tonic::Status> {
-         debug!("Received generate_content request");
-        
-         let request = request.get_ref();
-        
-          // Check if there's a plugin configuration with array definition
-          if let Some(plugin_config) = &request.plugin_configuration {
-              if let Some(_config_data) = plugin_config.interaction_configuration.as_ref() {
-                 let config_value = if let Some(config_data) = &request.plugin_configuration.as_ref().and_then(|pc| pc.interaction_configuration.as_ref()) {
-                     prost_struct_to_json_value(config_data)?
-                 } else {
-                     Value::Object(serde_json::Map::new())
-                 };
-                 let config: ArrayGeneratorConfig = serde_json::from_value(config_value)
-                     .map_err(|e| tonic::Status::aborted(format!("Invalid array generator configuration: {}", e)))?;
-                
-                 let generated_array = generate_array(&config)
-                     .map_err(|e| tonic::Status::aborted(format!("Failed to generate array: {}", e)))?;
-                
-                 let array_json = generated_array.to_string();
-                
-                 return Ok(Response::new(proto::GenerateContentResponse {
-                     contents: Some(proto::Body {
-                         content_type: "application/json".to_string(),
-                         content: Some(array_json.as_bytes().to_vec()),
-                         content_type_hint: ContentTypeHint::Default as i32,
-                     }),
-                 }));
-             }
-         }
-        
-         // Fallback: return empty array
-         Ok(Response::new(proto::GenerateContentResponse {
-             contents: Some(proto::Body {
-                 content_type: "application/json".to_string(),
-                 content: Some("[]".as_bytes().to_vec()),
-                 content_type_hint: ContentTypeHint::Default as i32,
-             }),
-         }))
-     }
+    async fn generate_content(
+        &self,
+        request: tonic::Request<proto::GenerateContentRequest>,
+    ) -> Result<tonic::Response<proto::GenerateContentResponse>, tonic::Status> {
+        debug!("Received generate_content request");
 
-     async fn start_mock_server(
-         &self,
-         _request: tonic::Request<proto::StartMockServerRequest>,
-     ) -> Result<tonic::Response<proto::StartMockServerResponse>, tonic::Status> {
-         // Array generator doesn't support mock servers
-         Ok(Response::new(proto::StartMockServerResponse {
-             response: Some(proto::start_mock_server_response::Response::Error("Array generator plugin does not support mock servers".to_string())),
-         }))
-     }
+        let request = request.get_ref();
 
-     async fn shutdown_mock_server(
-         &self,
-         _request: tonic::Request<proto::ShutdownMockServerRequest>,
-     ) -> Result<tonic::Response<proto::ShutdownMockServerResponse>, tonic::Status> {
-         // Array generator doesn't support mock servers
-         Ok(Response::new(proto::ShutdownMockServerResponse {
-             ok: false,
-             results: vec![],
-         }))
-     }
+        // Check if there's a plugin configuration with array definition
+        if let Some(plugin_config) = &request.plugin_configuration {
+            if let Some(_config_data) = plugin_config.interaction_configuration.as_ref() {
+                let config_value = if let Some(config_data) = &request
+                    .plugin_configuration
+                    .as_ref()
+                    .and_then(|pc| pc.interaction_configuration.as_ref())
+                {
+                    prost_struct_to_json_value(config_data)?
+                } else {
+                    Value::Object(serde_json::Map::new())
+                };
+                let config: ArrayGeneratorConfig =
+                    serde_json::from_value(config_value).map_err(|e| {
+                        tonic::Status::aborted(format!(
+                            "Invalid array generator configuration: {}",
+                            e
+                        ))
+                    })?;
 
-     async fn get_mock_server_results(
-         &self,
-         _request: tonic::Request<proto::MockServerRequest>,
-     ) -> Result<tonic::Response<proto::MockServerResults>, tonic::Status> {
-         // Array generator doesn't support mock servers
-         Ok(Response::new(proto::MockServerResults {
-             ok: false,
-             results: vec![],
-         }))
-     }
+                let generated_array = generate_array(&config).map_err(|e| {
+                    tonic::Status::aborted(format!("Failed to generate array: {}", e))
+                })?;
 
-     async fn prepare_interaction_for_verification(
-         &self,
-         _request: tonic::Request<proto::VerificationPreparationRequest>,
-     ) -> Result<tonic::Response<proto::VerificationPreparationResponse>, tonic::Status> {
-         // Array generator doesn't support verification preparation
-         Ok(Response::new(proto::VerificationPreparationResponse {
-             response: Some(proto::verification_preparation_response::Response::Error("Array generator plugin does not support verification preparation".to_string())),
-         }))
-     }
+                let array_json = generated_array.to_string();
 
-     async fn verify_interaction(
-         &self,
-         _request: tonic::Request<proto::VerifyInteractionRequest>,
-     ) -> Result<tonic::Response<proto::VerifyInteractionResponse>, tonic::Status> {
-         // Array generator doesn't support interaction verification
-         Ok(Response::new(proto::VerifyInteractionResponse {
-             response: Some(proto::verify_interaction_response::Response::Error("Array generator plugin does not support interaction verification".to_string())),
-         }))
-     }
+                return Ok(Response::new(proto::GenerateContentResponse {
+                    contents: Some(proto::Body {
+                        content_type: "application/json".to_string(),
+                        content: Some(array_json.as_bytes().to_vec()),
+                        content_type_hint: ContentTypeHint::Default as i32,
+                    }),
+                }));
+            }
+        }
+
+        // Fallback: return empty array
+        Ok(Response::new(proto::GenerateContentResponse {
+            contents: Some(proto::Body {
+                content_type: "application/json".to_string(),
+                content: Some("[]".as_bytes().to_vec()),
+                content_type_hint: ContentTypeHint::Default as i32,
+            }),
+        }))
+    }
+
+    async fn start_mock_server(
+        &self,
+        _request: tonic::Request<proto::StartMockServerRequest>,
+    ) -> Result<tonic::Response<proto::StartMockServerResponse>, tonic::Status> {
+        // Array generator doesn't support mock servers
+        Ok(Response::new(proto::StartMockServerResponse {
+            response: Some(proto::start_mock_server_response::Response::Error(
+                "Array generator plugin does not support mock servers".to_string(),
+            )),
+        }))
+    }
+
+    async fn shutdown_mock_server(
+        &self,
+        _request: tonic::Request<proto::ShutdownMockServerRequest>,
+    ) -> Result<tonic::Response<proto::ShutdownMockServerResponse>, tonic::Status> {
+        // Array generator doesn't support mock servers
+        Ok(Response::new(proto::ShutdownMockServerResponse {
+            ok: false,
+            results: vec![],
+        }))
+    }
+
+    async fn get_mock_server_results(
+        &self,
+        _request: tonic::Request<proto::MockServerRequest>,
+    ) -> Result<tonic::Response<proto::MockServerResults>, tonic::Status> {
+        // Array generator doesn't support mock servers
+        Ok(Response::new(proto::MockServerResults {
+            ok: false,
+            results: vec![],
+        }))
+    }
+
+    async fn prepare_interaction_for_verification(
+        &self,
+        _request: tonic::Request<proto::VerificationPreparationRequest>,
+    ) -> Result<tonic::Response<proto::VerificationPreparationResponse>, tonic::Status> {
+        // Array generator doesn't support verification preparation
+        Ok(Response::new(proto::VerificationPreparationResponse {
+            response: Some(proto::verification_preparation_response::Response::Error(
+                "Array generator plugin does not support verification preparation".to_string(),
+            )),
+        }))
+    }
+
+    async fn verify_interaction(
+        &self,
+        _request: tonic::Request<proto::VerifyInteractionRequest>,
+    ) -> Result<tonic::Response<proto::VerifyInteractionResponse>, tonic::Status> {
+        // Array generator doesn't support interaction verification
+        Ok(Response::new(proto::VerifyInteractionResponse {
+            response: Some(proto::verify_interaction_response::Response::Error(
+                "Array generator plugin does not support interaction verification".to_string(),
+            )),
+        }))
+    }
 }
 
 struct TcpIncoming {
@@ -256,7 +288,7 @@ impl futures::Stream for TcpIncoming {
         std::pin::Pin::new(&mut self.inner)
             .poll_accept(cx)
             .map_ok(|(stream, _)| stream)
-            .map(|v| Some(v))
+            .map(Some)
     }
 }
 
@@ -270,7 +302,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let address = listener.local_addr()?;
 
     let server_key = Uuid::new_v4().to_string();
-    println!("{{\"port\":{}, \"serverKey\":\"{}\"}}", address.port(), server_key);
+    println!(
+        "{{\"port\":{}, \"serverKey\":\"{}\"}}",
+        address.port(),
+        server_key
+    );
     let _ = io::stdout().flush();
 
     let plugin = ArrayGeneratorPactPlugin::default();

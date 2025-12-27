@@ -149,3 +149,14 @@ For production deployment, consider:
 ## Conclusion
 
 The Pact Array Generator Plugin is fully functional and ready for use. It provides a robust solution for generating random arrays in Pact consumer tests, with comprehensive testing and documentation.
+
+### CI/CD Setup
+
+A comprehensive GitHub Actions workflow has been created to ensure:
+- Cross-platform testing (Ubuntu, Windows, macOS, Alpine)
+- Code quality enforcement (clippy, rustfmt)
+- Cross-compilation for multiple platforms
+- Automatic release creation with binaries
+- Continuous integration on every push and pull request
+
+See `CI_SETUP_SUMMARY.md` for detailed workflow documentation.
