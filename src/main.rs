@@ -86,13 +86,22 @@ impl PactPlugin for ArrayGeneratorPactPlugin {
             message.implementation, message.version
         );
         Ok(Response::new(proto::InitPluginResponse {
-            catalogue: vec![proto::CatalogueEntry {
-                r#type: EntryType::ContentGenerator as i32,
-                key: "array-generator".to_string(),
-                values: hashmap! {
-                    "content-types".to_string() => "application/json".to_string()
+            catalogue: vec![
+                proto::CatalogueEntry {
+                    r#type: EntryType::ContentGenerator as i32,
+                    key: "array-generator".to_string(),
+                    values: hashmap! {
+                        "content-types".to_string() => "application/json".to_string()
+                    },
                 },
-            }],
+                proto::CatalogueEntry {
+                    r#type: EntryType::ContentMatcher as i32,
+                    key: "array-generator".to_string(),
+                    values: hashmap! {
+                        "content-types".to_string() => "application/json".to_string()
+                    },
+                },
+            ],
         }))
     }
 
@@ -123,10 +132,16 @@ impl PactPlugin for ArrayGeneratorPactPlugin {
         debug!("Received configure_interaction request");
 
         let request = request.get_ref();
+        debug!("Content type: {}", request.content_type);
+        
         // Parse the configuration
         let config_value = if let Some(config_data) = &request.contents_config {
-            prost_struct_to_json_value(config_data)?
+            debug!("Config data: {:?}", config_data);
+            let json_value = prost_struct_to_json_value(config_data)?;
+            debug!("Parsed config: {:?}", json_value);
+            json_value
         } else {
+            debug!("No config data provided");
             Value::Object(serde_json::Map::new())
         };
         let config: ArrayGeneratorConfig = serde_json::from_value(config_value).map_err(|e| {
@@ -138,6 +153,10 @@ impl PactPlugin for ArrayGeneratorPactPlugin {
             .map_err(|e| tonic::Status::aborted(format!("Failed to generate array: {}", e)))?;
 
         let array_json = generated_array.to_string();
+        debug!("Generated array: {}", array_json);
+
+        // Store the original config data for plugin configuration
+        let config_struct_proto = request.contents_config.clone().unwrap_or_default();
 
         Ok(Response::new(proto::ConfigureInteractionResponse {
             error: String::default(),
@@ -157,7 +176,10 @@ impl PactPlugin for ArrayGeneratorPactPlugin {
                 metadata_rules: hashmap! {},
                 metadata_generators: hashmap! {},
             }],
-            plugin_configuration: None,
+            plugin_configuration: Some(proto::PluginConfiguration {
+                interaction_configuration: Some(config_struct_proto),
+                pact_configuration: None,
+            }),
         }))
     }
 
@@ -168,19 +190,15 @@ impl PactPlugin for ArrayGeneratorPactPlugin {
         debug!("Received generate_content request");
 
         let request = request.get_ref();
+        debug!("GenerateContentRequest: {:?}", request);
 
         // Check if there's a plugin configuration with array definition
         if let Some(plugin_config) = &request.plugin_configuration {
-            if let Some(_config_data) = plugin_config.interaction_configuration.as_ref() {
-                let config_value = if let Some(config_data) = &request
-                    .plugin_configuration
-                    .as_ref()
-                    .and_then(|pc| pc.interaction_configuration.as_ref())
-                {
-                    prost_struct_to_json_value(config_data)?
-                } else {
-                    Value::Object(serde_json::Map::new())
-                };
+            debug!("Plugin configuration: {:?}", plugin_config);
+            if let Some(config_data) = plugin_config.interaction_configuration.as_ref() {
+                debug!("Interaction configuration: {:?}", config_data);
+                let config_value = prost_struct_to_json_value(config_data)?;
+                debug!("Parsed config: {:?}", config_value);
                 let config: ArrayGeneratorConfig =
                     serde_json::from_value(config_value).map_err(|e| {
                         tonic::Status::aborted(format!(
@@ -194,6 +212,7 @@ impl PactPlugin for ArrayGeneratorPactPlugin {
                 })?;
 
                 let array_json = generated_array.to_string();
+                debug!("Generated array: {}", array_json);
 
                 return Ok(Response::new(proto::GenerateContentResponse {
                     contents: Some(proto::Body {
@@ -205,6 +224,7 @@ impl PactPlugin for ArrayGeneratorPactPlugin {
             }
         }
 
+        debug!("No plugin configuration found, returning empty array");
         // Fallback: return empty array
         Ok(Response::new(proto::GenerateContentResponse {
             contents: Some(proto::Body {

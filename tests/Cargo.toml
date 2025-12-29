@@ -12,4 +12,15 @@ tokio = { version = "1", features = ["full"] }
 name = "integration"
 path = "integration/tests.rs"
 
+[[test]]
+name = "end_to_end_test_extended"
+path = "e2e/end_to_end_test_extended.rs"
+
+[[test]]
+name = "end_to_end_test_additional"
+path = "e2e/end_to_end_test_additional.rs"
+
 [dev-dependencies]
+pact_consumer = "1"
+pact_models = "1"
+reqwest = { version = "0.11", features = ["json"] }
